@@ -8,15 +8,20 @@ name: Pull request
 
 on:
   workflow_call:
+  # For pull requests to this repository itself.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+    types: [opened]
 
 permissions: {}
 
 jobs:
-  # Thank people for their first pull request in the organization, once, and invite them to Discord.
+  # Thank people for their first pull request in the organization, once, and invite them to Discord. Forks carry the
+  # workflow that calls this one, so it checks the owner: nobody is welcomed on a fork.
   welcome:
     name: Welcome
     if: >-
-      github.event.action == 'opened'
+      github.repository_owner == 'HackersHostel'
+      && github.event.action == 'opened'
       && github.event.pull_request.user.type != 'Bot'
       && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
     runs-on: ubuntu-latest
@@ -44,6 +49,8 @@ jobs:
           # Lists each repository's pull requests instead of using GitHub's search, which lags by a few seconds and
           # would welcome someone twice when they open two pull requests in a row.
           repos=$(gh api --paginate "orgs/$ORG/repos?type=public&per_page=100" --jq '.[].full_name')
+          # Check this repository even if the list leaves it out, or everyone here would look new.
+          repos=$(printf '%s\n' "$REPO" "$repos" | sort -u)
           for repo in $repos; do
             export repo
             earlier=$(gh api --paginate "repos/$repo/pulls?state=all&per_page=100" --jq '
