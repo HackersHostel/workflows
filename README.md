@@ -11,6 +11,10 @@ Review changes with that in mind.
 organization and invites them to Discord. Each person is welcomed once, whichever repository they start with. Bots and
 members of the organization are skipped. The message and the Discord link are in that file.
 
+GitHub blocks `pull_request_target` in public repositories unless an Actions policy allows it. The organization needs
+one (Settings, Actions, Policies) that allows that event for `.github/workflows/pull-request.yml` in every public
+repository. Without it, nobody is welcomed.
+
 To use it in another public repository, add `.github/workflows/pull-request.yml` there:
 
 ```yaml
