@@ -1,0 +1,66 @@
+# What happens when someone opens a pull request in a public Hackers Hostel repository. Each repository has a small
+# workflow that calls this one from its main branch, so a change merged here is live in all of them at once.
+#
+# The callers run on pull_request_target: this has write access even when the pull request comes from a stranger's
+# fork. Never check out, build or run the pull request's code here, and pass anything its author wrote (title, branch,
+# description) through env, never straight into a script.
+name: Pull request
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  # Thank people for their first pull request in the organization, once, and invite them to Discord.
+  welcome:
+    name: Welcome
+    if: >-
+      github.event.action == 'opened'
+      && github.event.pull_request.user.type != 'Bot'
+      && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # to comment
+    steps:
+      - name: Welcome a first-time contributor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_URL: https://discord.gg/HX7mM5EdGM # must be an invite that never expires
+          ORG: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          CREATED_AT: ${{ github.event.pull_request.created_at }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$DISCORD_URL" != https://* ]]; then
+            echo "::error::DISCORD_URL is not set, so nobody was welcomed."
+            exit 1
+          fi
+
+          # Lists each repository's pull requests instead of using GitHub's search, which lags by a few seconds and
+          # would welcome someone twice when they open two pull requests in a row.
+          repos=$(gh api --paginate "orgs/$ORG/repos?type=public&per_page=100" --jq '.[].full_name')
+          for repo in $repos; do
+            export repo
+            earlier=$(gh api --paginate "repos/$repo/pulls?state=all&per_page=100" --jq '
+              .[]
+              | select(.user.login == env.AUTHOR)
+              | select(.created_at < env.CREATED_AT or (env.repo == env.REPO and .number < (env.NUMBER | tonumber)))
+              | .html_url')
+            if [[ -n "$earlier" ]]; then
+              echo "$AUTHOR has opened a pull request before, so there is nothing to do:"
+              echo "$earlier"
+              exit 0
+            fi
+          done
+
+          gh api "repos/$REPO/issues/$NUMBER/comments" --silent --raw-field body="Hi @$AUTHOR, thank you for your first pull request to Hackers Hostel! 🎉
+
+          We really appreciate you taking the time to contribute. A maintainer will take a look as soon as they can.
+
+          In the meantime, it would be great if you could [join our Discord]($DISCORD_URL). It's where we talk about what we're building, and a good place to ask questions or share ideas."
+          echo "Welcomed $AUTHOR."
